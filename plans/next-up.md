@@ -2,8 +2,8 @@
 
 ## Queue
 
-- Security review of 0.13.0 on 2026-12-23: findings 1 to 5 fixed in 0.13.1, not
-  yet committed or released when this was written.
+- Security review of 0.13.0 on 2026-12-23: findings 1 to 5 fixed and released as
+  0.13.1 the same day.
   [Decision](decisions/2026-12-23-permissions-and-private-storage.md).
   Still queued from the same review: migration without hard links, repair that
   closes with skipped files left public, repair with no way to dismiss, stale
