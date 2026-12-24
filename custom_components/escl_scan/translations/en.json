@@ -75,12 +75,11 @@
   "issues": {
     "migrate_copies": {
       "title": "Review public scan copies for {scanner}",
-      "description": "Files left in www can be downloaded without signing in. Review matching PDFs before moving them to private media.",
       "fix_flow": {
         "step": {
           "confirm": {
             "title": "Secure previous scan copies",
-            "description": "Found {count} PDFs matching the eSCL Scan naming pattern. Confirm only if these are your scans. Submit to copy them to `{target}`, verify each copy and remove its public original. Different files at the destination are never overwritten. If no files match, submit to close this repair. Review other files manually.\n\n{files}"
+            "description": "Files left in www can be downloaded without signing in. Found {count} PDFs matching the eSCL Scan naming pattern. Confirm only if these are your scans. Submit to copy them to `{target}`, verify each copy and remove its public original. Different files at the destination are never overwritten. If no files match, submit to close this repair. Review other files manually.\n\n{files}"
           }
         },
         "error": {
