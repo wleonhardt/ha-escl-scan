@@ -1,6 +1,6 @@
 # Security hardening after the 0.13.0 review
 
-Status: queued. Source: the security and privacy review of 0.13.0 on
+Status: H6 to H9 done in 0.13.2 (2026-12-23); H10 to H15 queued. Source: the security and privacy review of 0.13.0 on
 2026-12-23. Findings 1 to 5 shipped in 0.13.1
 ([decision](decisions/2026-12-23-permissions-and-private-storage.md)). This
 plan turns findings 6 to 15 into tasks. Task IDs keep the review's numbering.
@@ -28,12 +28,12 @@ the repair flow and its strings. Do them in one change.
   (`custom_components/escl_scan/migration.py:166`). Filesystems without hard
   links (CIFS, exFAT, some NFS exports) raise `OSError`. `migrate` skips the
   file, so the repair reports "remaining" forever and the public original stays.
-- Fix: when `os.link` raises `OSError` other than `FileExistsError`, fall back to
-  opening the destination with `O_WRONLY | O_CREAT | O_EXCL` and mode `0o600`,
-  copying from the verified temporary file, and calling `fsync`. Keep every
-  later check as it is: the directory `fsync`, the SHA-256 comparison of the
-  destination, and the unchanged-source check before `unlink`. On any failure in
-  the fallback, delete the partial destination that this call created.
+- Fix as built: when `os.link` raises `OSError` other than `FileExistsError`,
+  rename the verified temporary file to the destination if that name is free.
+  The planned exclusive-create copy was dropped: a crash during it would leave a
+  partial file under the final name, and every retry would then fail the digest
+  check. A rename is atomic. The check-then-rename race is acceptable because
+  nothing else writes a finished scan's name. Every later check is unchanged.
 - Tests (`tests/test_migration.py`):
   - `os.link` patched to raise `PermissionError`: the file moves, the content
     matches, the source is gone, no `.tmp` remains.
@@ -51,9 +51,9 @@ the repair flow and its strings. Do them in one change.
   scan name pattern but have more than one hard link or no `%PDF-` header. When
   no candidate remains, the flow deletes its record and closes
   (`repairs.py:49`). Those files are still served from `/local/`.
-- Fix: make `preview` also return the matching names it skipped, with a reason
-  (`linked` or `not_pdf`). Show them in the confirm step as "not moved, review
-  manually". When candidates are empty but skipped files exist, show a final
+- Fix as built: `preview` also returns the matching names it skipped, with a
+  reason. They are shown only in the final step, not in the confirm step, to
+  keep the confirm text unchanged. When candidates are empty but skipped files exist, show a final
   step that lists them and requires an explicit acknowledgement before the
   record is removed. Symlinks keep being ignored: they are not regular files and
   the target may be outside the folder.
@@ -85,7 +85,10 @@ the repair flow and its strings. Do them in one change.
   - Local media missing: the menu appears, "Check again" returns to the confirm
     step once media is back.
 - Done when: the tests pass and the abort reason `unavailable` is only used
-  when the config entry no longer exists.
+  when the config entry or the saved folder list no longer exists.
+- Note: a folder that was only renamed looks empty, not unavailable, so the
+  repair closes normally. The menu appears when the path is replaced by a link
+  or local media is missing.
 - Compatibility: none.
 
 ## H9: Remove stale temporary copies

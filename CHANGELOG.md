@@ -4,6 +4,25 @@ All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versions follow SemVer and
 match `custom_components/escl_scan/manifest.json`.
 
+## [0.13.2] - 2026-12-23
+
+### Fixed
+
+- Move public scan copies to private media on storage without hard links, such
+  as CIFS or exFAT mounts. Those files previously stayed public and the repair
+  reported "Some files remain" on every attempt.
+- The **Review public scan copies** repair no longer closes while matching files
+  are still public. Files that have other hard links or are not PDFs are listed
+  in a final step. Move or delete them yourself, then submit to close the repair.
+- The repair can be resolved when its folder cannot be checked. If the former
+  folder was renamed or replaced, or local media is unavailable, choose **Check
+  again** or **Stop tracking this folder**. Stopping moves and deletes nothing
+  and leaves a notification naming the folders to review.
+- Delete temporary scan copies left behind by a crash or power loss. Before each
+  folder copy and each migration, the integration removes its own hidden
+  temporary files (`.` + 32 hex characters + `.tmp`) older than one hour from
+  the destination folder.
+
 ## [0.13.1] - 2026-12-23
 
 ### Security

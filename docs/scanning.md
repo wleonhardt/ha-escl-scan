@@ -130,9 +130,16 @@ running, the copy is skipped. Scanning and authenticated downloads continue.
    the original by SHA-256 before removal. An identical existing copy is safe
    to reuse. A different file with the same name is left untouched.
 4. Check the notification for the count. Resolve conflicts or storage errors
-   and retry the remaining files. The private filesystem must support hard links.
-5. Check other folders, renamed files, symlinks and older filenames manually.
+   and retry the remaining files.
+5. If a final step lists files that were not moved, they are still public. They
+   have other hard links or are not PDFs. Move or delete them yourself, then
+   submit to close the repair.
+6. Check other folders, renamed files, symlinks and older filenames manually.
    If you changed the setting before this upgrade, the old folder may be unknown.
+
+If the repair cannot check the folders, it offers **Check again** and **Stop
+tracking this folder**. Stopping moves and deletes nothing. Use it when the
+former folder no longer exists as it was, then review that location yourself.
 
 ### Configure a private destination
 
