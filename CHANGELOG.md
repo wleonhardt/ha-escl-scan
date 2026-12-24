@@ -4,6 +4,18 @@ All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versions follow SemVer and
 match `custom_components/escl_scan/manifest.json`.
 
+## [0.12.9] - 2026-12-23
+
+### Privacy
+
+Scan copies now require a private allowed folder outside Home Assistant's
+`www` directory. The integration checks the destination again before writing,
+including symlink targets. If an existing destination is unsafe, copies pause
+and Home Assistant opens a repair. Scanning and authenticated downloads still work.
+
+**If you copied scans to www**, move existing PDFs to private storage and update
+the scanner options. This release leaves existing files in place.
+
 ## [0.12.8] - 2026-11-14
 
 ### Fixed

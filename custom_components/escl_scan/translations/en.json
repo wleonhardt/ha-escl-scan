@@ -60,15 +60,22 @@
           "base_path": "Scanner resource path"
         },
         "data_description": {
-          "copy_to_dir": "Absolute path, e.g. a Paperless consume folder. Must be listed under allowlist_external_dirs in configuration.yaml. Leave empty to disable.",
+          "copy_to_dir": "Private absolute path outside www, e.g. a Paperless consume folder. Must be listed under allowlist_external_dirs in configuration.yaml. Leave empty to disable.",
           "file_ttl_seconds": "Scans older than this are deleted from the integration's own storage. Copies made to the folder above are never deleted.",
           "base_path": "Usually eSCL. Use the advertised resource path for a bridge or proxy; enter / for the server root."
         }
       }
     },
     "error": {
+      "public_copy_dir": "Choose a private folder outside www. Files under www can be downloaded without signing in.",
       "path_not_allowed": "That folder is not in allowlist_external_dirs (configuration.yaml).",
       "invalid_base_path": "Enter a scanner resource path such as eSCL, not a full URL."
+    }
+  },
+  "issues": {
+    "unsafe_copy": {
+      "title": "Scan copies paused for {scanner}",
+      "description": "Scans are still available in the card. In the scanner options, choose a private allowed folder outside www or clear the copy folder. Move any old scans out of www because they can be downloaded without signing in."
     }
   },
   "entity": {

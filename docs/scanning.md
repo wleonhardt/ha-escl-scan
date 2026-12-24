@@ -100,6 +100,14 @@ from active-job recovery.
 
 ## Save scans to a folder
 
+Scan copies now require a private allowed folder outside Home Assistant's
+`www` directory. The integration checks the destination again before writing,
+including symlink targets. If an existing destination is unsafe, copies pause
+and Home Assistant opens a repair. Scanning and authenticated downloads still work.
+
+**If you copied scans to www**, move existing PDFs to private storage and update
+the scanner options. This release leaves existing files in place.
+
 For permanent copies or Paperless-ngx, choose an absolute folder path accessible
 to Home Assistant. For example, add this to `configuration.yaml`, merging it
 into an existing `homeassistant:` section if present:

@@ -49,6 +49,7 @@ from .const import (
     DEFAULT_USER,
     DOMAIN,
 )
+from .copy_policy import UnsafeCopy, private_directory
 from .scanner import ScannerCapabilities, ScannerClient
 
 _ZEROCONF_TLS_TYPE = "_uscans._tcp.local."
@@ -285,8 +286,11 @@ class EsclScanOptionsFlow(OptionsFlow):
             copy_dir = (user_input.get(CONF_COPY_DIR) or "").strip()
             user_input[CONF_COPY_DIR] = copy_dir
             _validate_base_path(user_input, errors)
-            if copy_dir and not self.hass.config.is_allowed_path(copy_dir):
-                errors[CONF_COPY_DIR] = "path_not_allowed"
+            if copy_dir:
+                try:
+                    await self.hass.async_add_executor_job(private_directory, self.hass, copy_dir)
+                except UnsafeCopy as exc:
+                    errors[CONF_COPY_DIR] = str(exc)
             if not errors:
                 return self.async_create_entry(title="", data=user_input)
         data = {**self.config_entry.data, **self.config_entry.options, **(user_input or {})}

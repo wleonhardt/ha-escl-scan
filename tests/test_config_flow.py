@@ -345,3 +345,19 @@ async def test_discovery_rechecks_single_scanner_after_probe(hass):
     assert result["type"] == data_entry_flow.FlowResultType.ABORT
     assert result["reason"] == "single_instance_allowed"
     assert len(hass.config_entries.async_entries(DOMAIN)) == 1
+
+
+@pytest.mark.parametrize("folder", ["www", "www/new", "alias/new", "other/../www/new"])
+async def test_options_block_public_copy_destinations(hass, tmp_path, folder):
+    hass.config.config_dir = str(tmp_path)
+    hass.config.allowlist_external_dirs = {str(tmp_path)}
+    (tmp_path / "www").mkdir()
+    (tmp_path / "alias").symlink_to(tmp_path / "www", target_is_directory=True)
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "192.0.2.10"})
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {CONF_HOST: "192.0.2.10", CONF_COPY_DIR: str(tmp_path / folder)},
+    )
+    assert result["errors"] == {CONF_COPY_DIR: "public_copy_dir"}

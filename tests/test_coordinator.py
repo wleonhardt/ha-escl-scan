@@ -35,6 +35,7 @@ VALID_PDF = real_pdf()
 
 @pytest.fixture
 async def make_coord(hass, tmp_path):
+    hass.config.allowlist_external_dirs = {str(tmp_path)}
     created = []
 
     def _make(client, ttl=3600, **kw):
@@ -908,10 +909,10 @@ async def test_cancel_is_too_late_once_folder_publication_begins(make_coord, tmp
     entered, release = threading.Event(), threading.Event()
     original = module._copy_into
 
-    def delayed_copy(src, directory):
+    def delayed_copy(hass, src, directory):
         entered.set()
         assert release.wait(2)
-        return original(src, directory)
+        return original(hass, src, directory)
 
     monkeypatch.setattr(module, "_copy_into", delayed_copy)
     coord = make_coord(FakeClient(docs=[[VALID_PDF]]), copy_dir=tmp_path / "consume")
@@ -928,16 +929,17 @@ async def test_failed_copy_removes_its_temporary_file(make_coord, tmp_path, monk
     from custom_components.escl_scan import coordinator as module
 
     def failed_copy(src, dest):
-        dest.write_bytes(b"partial copy")
+        dest.write(b"partial copy")
         raise OSError("disk full")
 
-    monkeypatch.setattr(module.shutil, "copyfile", failed_copy)
+    monkeypatch.setattr(module.shutil, "copyfileobj", failed_copy)
     consume = tmp_path / "consume"
     coord = make_coord(FakeClient(docs=[[VALID_PDF]]), copy_dir=consume)
     scan = await coord.start_scan()
     await _drive(coord, scan)
     assert scan.state == "completed"
     assert scan.copied_to is None
+    assert scan.file_path.read_bytes() == VALID_PDF
     assert not list(consume.iterdir())
 
 
@@ -1495,3 +1497,22 @@ async def test_generated_pdf_overflow_never_publishes(make_coord, monkeypatch, s
     assert attempted and scan.state == "failed" and "scan size limit" in scan.error
     assert coord.latest.snapshot() is None and scan.to_dict()["file_url"] is None
     assert not coord._driver_tasks and not list(coord._storage.iterdir())
+
+
+async def test_copy_rechecks_redirected_folder(hass, make_coord, tmp_path):
+    from homeassistant.helpers import issue_registry as ir
+
+    hass.config.config_dir = str(tmp_path)
+    public = tmp_path / "www"
+    public.mkdir()
+    folder = tmp_path / "consume"
+    folder.mkdir()
+    coord = make_coord(FakeClient(docs=[[VALID_PDF]]), copy_dir=folder, entry_id="test")
+    folder.rmdir()
+    folder.symlink_to(public, target_is_directory=True)
+    scan = await coord.start_scan()
+    await _drive(coord, scan)
+    assert scan.state == "completed" and scan.copied_to is None
+    assert scan.file_path.read_bytes() == VALID_PDF
+    assert not list(public.iterdir())
+    assert ir.async_get(hass).async_get_issue("escl_scan", "unsafe_copy_test")

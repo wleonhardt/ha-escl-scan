@@ -377,3 +377,42 @@ def scanner_status():
     with patch("custom_components.escl_scan.scanner.ScannerClient.get_scanner_status",
                return_value=ScannerStatus("Idle", False)):
         yield
+
+
+async def test_public_copy_repair_clears_when_disabled(hass, tmp_path):
+    from homeassistant.helpers import issue_registry as ir
+
+    await async_setup_component(hass, "http", {})
+    hass.config.config_dir = str(tmp_path)
+    hass.config.allowlist_external_dirs = {str(tmp_path)}
+    entry = MockConfigEntry(
+        domain=DOMAIN, data={CONF_HOST: "192.0.2.10"},
+        options={CONF_COPY_DIR: str(tmp_path / "www")},
+    )
+    entry.add_to_hass(hass)
+    registry = ir.async_get(hass)
+    key = f"unsafe_copy_{entry.entry_id}"
+    with (
+        patch("custom_components.escl_scan._sync_lovelace_resources", _noop_reap),
+        patch(_CAPS, side_effect=OSError("no caps")),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        assert hass.data[DOMAIN][entry.entry_id]["coordinator"]._copy_dir is None
+        assert registry.async_get_issue(DOMAIN, key)
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        hass.config_entries.async_update_entry(entry, options={})
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        assert registry.async_get_issue(DOMAIN, key) is None
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+def test_scan_views_require_authentication():
+    from custom_components import escl_scan as scan
+
+    for view in (
+        scan.ScanFileView, scan.ScanStartView, scan.ScanBacksView,
+        scan.ScanCancelView, scan.ScanCapabilitiesView,
+    ):
+        assert view.requires_auth is True

@@ -35,6 +35,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 
 from .capability_cache import CapabilityCache
 from .const import DOMAIN, EVENT_COMPLETED, EVENT_STATE_CHANGED
+from .copy_policy import UnsafeCopy, private_directory, update_copy_issue
 from .results import LatestScan, inspect_file
 from .scanner import (
     DEFAULT_REGION,
@@ -230,16 +231,19 @@ def _safe_unlink(path: Path) -> None:
         pass
 
 
-def _copy_into(src: Path, directory: Path) -> Path:
+def _copy_into(hass: HomeAssistant, src: Path, directory: Path) -> Path:
     """Blocking: copy `src` into `directory` (created if missing), writing to
     a temp name first so a consumer watching the folder never sees a partial
     file. Returns the final path."""
+    directory = private_directory(hass, directory)
     directory.mkdir(parents=True, exist_ok=True)
     dest = directory / src.name
-    tmp = directory / f".{src.name}.tmp"
+    _require_storage_space(directory, src.stat().st_size)
+    tmp = directory / f".{uuid.uuid4().hex}.tmp"
+    out = tmp.open("xb")
     try:
-        _require_storage_space(directory, src.stat().st_size)
-        shutil.copyfile(src, tmp)
+        with out, src.open("rb") as source:
+            shutil.copyfileobj(source, out)
         _require_storage_space(directory)
         tmp.replace(dest)
     finally:
@@ -440,6 +444,7 @@ class ScanCoordinator:
         self._rotate_duplex_backs = rotate_duplex_backs
         self._file_ttl = file_ttl_seconds
         self._copy_dir = copy_dir
+        self._entry_id = entry_id
         self.latest = LatestScan(hass, storage_dir, file_ttl_seconds, entry_id)
         self._caps: ScannerCapabilities | None = None
         self.capability_cache = CapabilityCache(lambda: self._client.get_capabilities())
@@ -827,8 +832,14 @@ class ScanCoordinator:
                 scan.publishing = True
                 try:
                     scan.copied_to = await self._file_job(
-                        _copy_into, scan.file_path, self._copy_dir
+                        _copy_into, self._hass, scan.file_path, self._copy_dir
                     )
+                    if self._entry_id:
+                        update_copy_issue(self._hass, self._entry_id, False)
+                except UnsafeCopy:
+                    if self._entry_id:
+                        update_copy_issue(self._hass, self._entry_id, True)
+                    _LOGGER.warning("Skipped scan copy because the folder is no longer safe")
                 except Exception as exc:
                     _LOGGER.warning(
                         "scan %s: copy to %s failed: %s", scan.scan_id, self._copy_dir, exc

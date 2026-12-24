@@ -51,6 +51,7 @@ from .const import (
     STORAGE_SUBDIR,
 )
 from .coordinator import ScanBusyError, ScanCoordinator
+from .copy_policy import UnsafeCopy, private_directory, update_copy_issue
 from .results import STORAGE_VERSION, store_key
 from .scanner import ScannerClient
 from .services import async_register_services
@@ -93,13 +94,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     storage_dir = Path(hass.config.path(".storage")) / STORAGE_SUBDIR
     copy_dir: Path | None = None
-    if raw_copy := data.get(CONF_COPY_DIR):
-        if hass.config.is_allowed_path(raw_copy):
+    raw_copy = data.get(CONF_COPY_DIR)
+    if raw_copy:
+        try:
+            await hass.async_add_executor_job(private_directory, hass, raw_copy)
             copy_dir = Path(raw_copy)
-        else:
+        except UnsafeCopy:
             _LOGGER.warning(
-                "copy_to_dir %s is outside allowlist_external_dirs; ignoring", raw_copy
+                "Scan copies disabled. Choose a private folder in allowlist_external_dirs"
             )
+    update_copy_issue(hass, entry.entry_id, bool(raw_copy) and copy_dir is None)
     coordinator = ScanCoordinator(
         hass,
         client,
@@ -207,6 +211,7 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Forget result metadata when its configured scanner is removed."""
+    update_copy_issue(hass, entry.entry_id, False)
     await Store(hass, STORAGE_VERSION, store_key(entry.entry_id)).async_remove()
 
 
