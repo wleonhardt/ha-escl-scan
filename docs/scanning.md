@@ -100,13 +100,33 @@ from active-job recovery.
 
 ## Save scans to a folder
 
-Scan copies now require a private allowed folder outside Home Assistant's
-`www` directory. The integration checks the destination again before writing,
-including symlink targets. If an existing destination is unsafe, copies pause
-and Home Assistant opens a repair. Scanning and authenticated downloads still work.
+Use a private, allowed directory outside `www`. Anyone with a public file's URL
+can download it without signing in.
 
-**If you copied scans to www**, move existing PDFs to private storage and update
-the scanner options. This release leaves existing files in place.
+### Recover scans from a public folder
+
+When the integration loads, it redirects a public destination to the
+`escl_scan` folder in Home Assistant's local media directory (usually
+`/media/escl_scan`). Private settings stay unchanged. If private media is
+unavailable, copies pause. Restore local media access and reload the integration.
+The destination is checked again before each write. If it becomes unsafe while
+running, the copy is skipped. Scanning and authenticated downloads continue.
+
+**Earlier copies remain public until moved.**
+
+1. Open **Settings → System → Repairs → Review public scan copies**.
+2. Check the list. It includes regular PDFs directly inside the former folder
+   with the generated timestamp, source and scan ID. Names and PDF headers
+   identify likely scans, but they cannot prove ownership. Cancel if unsure.
+3. Submit to copy the listed PDFs to local media. Each destination must match
+   the original by SHA-256 before removal. An identical existing copy is safe
+   to reuse. A different file with the same name is left untouched.
+4. Check the notification for the count. Resolve conflicts or storage errors
+   and retry the remaining files. The private filesystem must support hard links.
+5. Check other folders, renamed files, symlinks and older filenames manually.
+   If you changed the setting before this upgrade, the old folder may be unknown.
+
+### Configure a private destination
 
 For permanent copies or Paperless-ngx, choose an absolute folder path accessible
 to Home Assistant. For example, add this to `configuration.yaml`, merging it

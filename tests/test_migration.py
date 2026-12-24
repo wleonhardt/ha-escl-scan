@@ -1,0 +1,177 @@
+"""Home Assistant setup and Repairs tests with isolated public and private files."""
+
+from unittest.mock import patch
+
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.setup import async_setup_component
+import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.escl_scan import migration as m
+from custom_components.escl_scan.const import CONF_COPY_DIR, DOMAIN
+
+NAME = "scan-20260601-123456-platen-0123456789ab.pdf"
+PDF = b"%PDF-1.7\nexample\n%%EOF"
+
+
+@pytest.fixture
+def folders(hass, tmp_path):
+    hass.config.config_dir = str(tmp_path)
+    public = tmp_path / "www" / "scanner"
+    public.mkdir(parents=True)
+    media = tmp_path / "media"
+    media.mkdir()
+    hass.config.media_dirs = {"local": str(media)}
+    hass.config.allowlist_external_dirs = {str(media), str(tmp_path / "www")}
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Scanner",
+        data={"host": "192.0.2.10"},
+        options={CONF_COPY_DIR: str(public), "dpi": 300},
+    )
+    entry.add_to_hass(hass)
+    return entry, public, media / DOMAIN
+
+
+async def start(hass, entry):
+    assert await async_setup_component(hass, "repairs", {})
+    with (
+        patch("custom_components.escl_scan._sync_lovelace_resources"),
+        patch("custom_components.escl_scan.DeviceConnection.start"),
+        patch(
+            "custom_components.escl_scan.scanner.ScannerClient.get_capabilities",
+            side_effect=OSError("offline"),
+        ),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    manager = hass.data["repairs"]["flow_manager"]
+    result = await manager.async_init(DOMAIN, data={"issue_id": m.issue_id(entry.entry_id)})
+    assert result["type"] == "form"
+    return manager, result
+
+
+async def test_setup_and_guided_migration(hass, folders):
+    entry, public, target = folders
+    src = public / NAME
+    src.write_bytes(PDF)
+    (public / "report.pdf").write_bytes(PDF)
+    (public / NAME.replace("platen", "feeder")).write_bytes(b"not a pdf")
+    (public / NAME.replace("123456-", "123457-")).symlink_to(src)
+    (public / "nested").mkdir()
+    (public / "nested" / NAME).write_bytes(PDF)
+    manager, result = await start(hass, entry)
+    assert hass.data[DOMAIN][entry.entry_id]["coordinator"]._copy_dir == target
+    assert entry.options == {CONF_COPY_DIR: str(target), "dpi": 300}
+    assert result["description_placeholders"]["count"] == "1"
+    assert NAME in result["description_placeholders"]["files"]
+    assert src.exists() and not (target / NAME).exists()
+    with patch("homeassistant.components.persistent_notification.async_create") as notify:
+        done = await manager.async_configure(result["flow_id"], {})
+    assert done["type"] == "create_entry"
+    assert "Secured 1" in notify.call_args.args[1]
+    assert (target / NAME).read_bytes() == PDF and not src.exists()
+    assert len(list(public.iterdir())) == 4
+    assert (public / "nested" / NAME).read_bytes() == PDF
+    assert not await m.pending(hass, entry.entry_id).async_load()
+    assert not ir.async_get(hass).async_get_issue(DOMAIN, m.issue_id(entry.entry_id))
+
+
+async def test_changed_list_collision_and_retry(hass, folders):
+    entry, public, target = folders
+    src = public / NAME
+    src.write_bytes(PDF)
+    await m.configure_copies(hass, entry)
+    manager, result = await start(hass, entry)
+    src.write_bytes(PDF + b"changed")
+    changed = await manager.async_configure(result["flow_id"], {})
+    assert changed["errors"]["base"] == "changed" and src.exists()
+    (target / NAME).write_bytes(b"unrelated")
+    failed = await manager.async_configure(result["flow_id"], {})
+    assert failed["errors"]["base"] == "remaining" and src.exists()
+    assert (target / NAME).read_bytes() == b"unrelated"
+    (target / NAME).write_bytes(src.read_bytes())
+    done = await manager.async_configure(result["flow_id"], {})
+    assert done["type"] == "create_entry" and not src.exists()
+
+
+@pytest.mark.parametrize("cause", ["symlink", "denied", "missing"])
+async def test_unsafe_media_pauses_copies(hass, folders, cause):
+    entry, public, target = folders
+    if cause == "symlink":
+        target.symlink_to(public, target_is_directory=True)
+    elif cause == "denied":
+        hass.config.allowlist_external_dirs = set()
+    else:
+        target.parent.rmdir()
+    assert await m.configure_copies(hass, entry) is None
+    assert entry.options[CONF_COPY_DIR] == str(public)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"unsafe_copy_{entry.entry_id}")
+
+
+@pytest.mark.parametrize("cause", ["corrupt", "full", "link", "redirect"])
+async def test_no_loss_on_copy_error(hass, folders, cause):
+    entry, public, target = folders
+    src = public / NAME
+    src.write_bytes(PDF)
+    await m.configure_copies(hass, entry)
+    snapshot = await hass.async_add_executor_job(m.preview, hass, [str(public)])
+    if cause == "link":
+        (target / NAME).symlink_to(src)
+    if cause == "redirect":
+        target.rmdir()
+        target.symlink_to(public, target_is_directory=True)
+
+    def copy(source, output):
+        if cause == "full":
+            raise OSError("disk full")
+        output.write(b"broken" if cause == "corrupt" else source.read())
+
+    with patch.object(m.shutil, "copyfileobj", copy):
+        assert await hass.async_add_executor_job(m.migrate, hass, *snapshot) == 0
+    assert src.read_bytes() == PDF
+    assert not list(target.glob("*.tmp"))
+
+
+async def test_partial_migration_retry_only_remaining(hass, folders):
+    entry, public, target = folders
+    extra = NAME.replace("platen", "feeder")
+    for name in (NAME, extra):
+        (public / name).write_bytes(PDF)
+    manager, form = await start(hass, entry)
+    (target / NAME).write_bytes(b"other")
+    result = await manager.async_configure(form["flow_id"], {})
+    assert result["errors"]["base"] == "remaining"
+    assert result["description_placeholders"]["count"] == "1"
+    assert (public / NAME).exists() and not (public / extra).exists()
+    assert (target / extra).read_bytes() == PDF
+    assert await m.pending(hass, entry.entry_id).async_load()
+    (target / NAME).rename(target / "unrelated.pdf")
+    with patch("homeassistant.components.persistent_notification.async_create") as notify:
+        done = await manager.async_configure(form["flow_id"], {})
+    assert done["type"] == "create_entry"
+    assert "Secured 2" in notify.call_args.args[1]
+    assert (target / "unrelated.pdf").read_bytes() == b"other"
+    assert not list(public.iterdir())
+
+
+async def test_public_alias_and_pending_after_reload(hass, folders):
+    entry, public, target = folders
+    alias = target.parent / "alias"
+    alias.symlink_to(public, target_is_directory=True)
+    hass.config_entries.async_update_entry(entry, options={CONF_COPY_DIR: str(alias)})
+    assert await m.configure_copies(hass, entry) == target
+    ir.async_delete_issue(hass, DOMAIN, m.issue_id(entry.entry_id))
+    assert await m.configure_copies(hass, entry) == target
+    assert ir.async_get(hass).async_get_issue(DOMAIN, m.issue_id(entry.entry_id)).is_fixable
+    await m.remove_migration(hass, entry.entry_id)
+    assert not await m.pending(hass, entry.entry_id).async_load()
+
+
+async def test_private_folder_unchanged(hass, folders):
+    entry, _, target = folders
+    custom = target.parent / "consume"
+    hass.config_entries.async_update_entry(entry, options={CONF_COPY_DIR: str(custom)})
+    assert await m.configure_copies(hass, entry) == custom
+    assert not target.exists()
+    assert not ir.async_get(hass).async_get_issue(DOMAIN, m.issue_id(entry.entry_id))

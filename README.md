@@ -55,7 +55,8 @@ Use the sliders button for source, color, resolution and page size. **Latest
 scan** keeps the most recent result available after a refresh or restart,
 until it expires. Downloads are retained for **one hour by default**.
 
-Use a private folder outside `www` for scan copies.
+Use a private folder outside `www` for scan copies. Upgrading from a public
+folder? Check **Settings → System → Repairs** to move earlier scans.
 
 Need to save every scan? See [scan to folder and Paperless-ngx](docs/scanning.md#save-scans-to-a-folder).
 

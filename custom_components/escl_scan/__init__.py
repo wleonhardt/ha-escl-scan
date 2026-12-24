@@ -26,7 +26,6 @@ from .const import (
     CARD_FILENAME,
     CARD_URL_PREFIX,
     CONF_BASE_PATH,
-    CONF_COPY_DIR,
     CONF_DEFAULT_COLOR,
     CONF_DEFAULT_DPI,
     CONF_DEFAULT_DUPLEX,
@@ -51,7 +50,8 @@ from .const import (
     STORAGE_SUBDIR,
 )
 from .coordinator import ScanBusyError, ScanCoordinator
-from .copy_policy import UnsafeCopy, private_directory, update_copy_issue
+from .copy_policy import update_copy_issue
+from .migration import configure_copies, remove_migration
 from .results import STORAGE_VERSION, store_key
 from .scanner import ScannerClient
 from .services import async_register_services
@@ -93,17 +93,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         base_path=data.get(CONF_BASE_PATH, DEFAULT_BASE_PATH),
     )
     storage_dir = Path(hass.config.path(".storage")) / STORAGE_SUBDIR
-    copy_dir: Path | None = None
-    raw_copy = data.get(CONF_COPY_DIR)
-    if raw_copy:
-        try:
-            await hass.async_add_executor_job(private_directory, hass, raw_copy)
-            copy_dir = Path(raw_copy)
-        except UnsafeCopy:
-            _LOGGER.warning(
-                "Scan copies disabled. Choose a private folder in allowlist_external_dirs"
-            )
-    update_copy_issue(hass, entry.entry_id, bool(raw_copy) and copy_dir is None)
+    copy_dir = await configure_copies(hass, entry)
     coordinator = ScanCoordinator(
         hass,
         client,
@@ -212,6 +202,7 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Forget result metadata when its configured scanner is removed."""
     update_copy_issue(hass, entry.entry_id, False)
+    await remove_migration(hass, entry.entry_id)
     await Store(hass, STORAGE_VERSION, store_key(entry.entry_id)).async_remove()
 
 

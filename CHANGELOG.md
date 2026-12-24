@@ -4,6 +4,19 @@ All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versions follow SemVer and
 match `custom_components/escl_scan/manifest.json`.
 
+## [0.13.0] - 2026-12-23
+
+### Private scan migration
+
+On setup, eSCL Scan redirects existing public copy destinations to private
+local media (usually `/media/escl_scan`). Existing private destinations stay
+unchanged. If private media is unavailable, copies pause and scanning continues.
+
+**Old files stay public until you act.** Open **Settings → System → Repairs**
+and review the matching PDFs. Confirm to move them. Each private copy is
+verified before the public original is removed. Conflicts stay in place for
+retry. Review any other files in the former folder manually.
+
 ## [0.12.9] - 2026-12-23
 
 ### Privacy

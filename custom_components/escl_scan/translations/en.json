@@ -73,6 +73,25 @@
     }
   },
   "issues": {
+    "migrate_copies": {
+      "title": "Review public scan copies for {scanner}",
+      "description": "Files left in www can be downloaded without signing in. Review matching PDFs before moving them to private media.",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Secure previous scan copies",
+            "description": "Found {count} PDFs matching the eSCL Scan naming pattern. Confirm only if these are your scans. Submit to copy them to `{target}`, verify each copy and remove its public original. Different files at the destination are never overwritten. If no files match, submit to close this repair. Review other files manually.\n\n{files}"
+          }
+        },
+        "error": {
+          "changed": "The list changed. Review it again before confirming.",
+          "remaining": "Some files remain. Check free space, permissions and conflicting names, then retry."
+        },
+        "abort": {
+          "unavailable": "Unable to verify the public folder or private media storage. Check both locations and reopen the repair."
+        }
+      }
+    },
     "unsafe_copy": {
       "title": "Scan copies paused for {scanner}",
       "description": "Scans are still available in the card. In the scanner options, choose a private allowed folder outside www or clear the copy folder. Move any old scans out of www because they can be downloaded without signing in."
