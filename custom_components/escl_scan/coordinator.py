@@ -24,6 +24,7 @@ from datetime import UTC, datetime, timedelta
 import errno
 import io
 import logging
+import os
 from pathlib import Path
 import shutil
 import time
@@ -125,7 +126,10 @@ class _StorageFile(io.BufferedRandom):
         self._size = 0
         self._checked_until = 0
         _require_storage_space(self._directory)
-        super().__init__(io.FileIO(path, "w+"))
+        # Scans stay readable by the Home Assistant user only, like private Stores.
+        super().__init__(io.FileIO(
+            path, "w+", opener=lambda name, flags: os.open(name, flags, 0o600)
+        ))
 
     def write(self, data: bytes) -> int:
         end = self.tell() + len(data)
@@ -466,6 +470,10 @@ class ScanCoordinator:
     @property
     def current(self) -> TrackedScan | None:
         return self._current
+
+    @property
+    def entry_id(self) -> str | None:
+        return self._entry_id
 
     @property
     def host(self) -> str:
@@ -1171,7 +1179,8 @@ class ScanCoordinator:
         the tracked-scan dict on the event loop (this runs off-loop and must
         not mutate coordinator state itself)."""
         try:
-            self._storage.mkdir(parents=True, exist_ok=True)
+            self._storage.mkdir(mode=0o700, parents=True, exist_ok=True)
+            self._storage.chmod(0o700)  # Also tighten a folder made by an older version.
         except OSError as exc:
             _LOGGER.warning("could not create scan storage dir: %s", exc)
         return self._purge_expired_files()

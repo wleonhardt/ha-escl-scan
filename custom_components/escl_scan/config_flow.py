@@ -1,6 +1,7 @@
 """Config flow for eSCL Scan."""
 from __future__ import annotations
 
+import logging
 from typing import Any
 from urllib.parse import unquote
 
@@ -51,6 +52,8 @@ from .const import (
 )
 from .copy_policy import UnsafeCopy, private_directory
 from .scanner import ScannerCapabilities, ScannerClient
+
+_LOGGER = logging.getLogger(__name__)
 
 _ZEROCONF_TLS_TYPE = "_uscans._tcp.local."
 
@@ -150,7 +153,17 @@ class EsclScanConfigFlow(ConfigFlow, domain=DOMAIN):
             if uuid and known == uuid:
                 # A serial-based legacy ID remains unchanged. Match UUID
                 # only from saved/probed evidence, never infer it from a model.
-                if (effective.get(CONF_USE_TLS, True) == self._discovered[CONF_USE_TLS]
+                # Discovery is unauthenticated. A saved password may follow the
+                # scanner to a new address only when its certificate is verified.
+                if (effective.get(CONF_PASSWORD) and effective.get(CONF_HOST) != host
+                        and not (effective.get(CONF_USE_TLS, True)
+                                 and effective.get(CONF_VERIFY_TLS, False))):
+                    _LOGGER.warning(
+                        "Scanner %s was discovered at a new address. Its saved password is "
+                        "not sent there without certificate verification. "
+                        "Update the host in the integration settings", entry.title,
+                    )
+                elif (effective.get(CONF_USE_TLS, True) == self._discovered[CONF_USE_TLS]
                         and effective.get(CONF_BASE_PATH, DEFAULT_BASE_PATH).strip("/")
                         == self._discovered[CONF_BASE_PATH]):
                     changes = {CONF_HOST: host}

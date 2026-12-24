@@ -1,6 +1,9 @@
 # Open questions
 
 ## Open
+- Pin the scanner certificate on first use? Rediscovery can still repoint a
+  scanner without a password to another address, and certificate verification
+  is off by default ([decision](decisions/2026-12-23-permissions-and-private-storage.md)).
 - Is the real printer bundle- or per-page-mode for ADF? (Logs "merged N documents"
   on per-page devices.) Determines which merge path gets exercised live.
 

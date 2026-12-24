@@ -9,11 +9,14 @@ import logging
 from pathlib import Path
 
 from aiohttp import web
+from homeassistant.auth.models import User
+from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_url
 from homeassistant.components.http import HomeAssistantView, StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Event, HomeAssistant
+from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_time_interval
@@ -204,6 +207,18 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     update_copy_issue(hass, entry.entry_id, False)
     await remove_migration(hass, entry.entry_id)
     await Store(hass, STORAGE_VERSION, store_key(entry.entry_id)).async_remove()
+    await hass.async_add_executor_job(
+        _remove_scan_files, Path(hass.config.path(".storage")) / STORAGE_SUBDIR
+    )
+
+
+def _remove_scan_files(storage: Path) -> None:
+    """Blocking: no purge runs after removal, so retained scans must go now."""
+    for path in storage.glob("scan-*.pdf*"):
+        try:
+            path.unlink()
+        except OSError:
+            _LOGGER.warning("Could not delete a retained scan. Remove %s manually", storage)
 
 
 async def _sync_lovelace_resources(hass: HomeAssistant) -> None:
@@ -257,6 +272,24 @@ async def _sync_lovelace_resources(hass: HomeAssistant) -> None:
             )
 
 
+def check_permission(
+    hass: HomeAssistant, user: User, coordinator: ScanCoordinator, policy: str
+) -> None:
+    """Require the user's permission on this scanner's sensor entity.
+
+    Reading covers downloads; control covers anything that moves paper.
+    Without a registered sensor only administrators may act.
+    """
+    entity_id = next((entry.entity_id for entry in er.async_entries_for_config_entry(
+        er.async_get(hass), coordinator.entry_id or ""
+    ) if entry.domain == "sensor"), None)
+    if entity_id is None:
+        if not user.is_admin:
+            raise Unauthorized(permission=policy)
+    elif not user.permissions.check_entity(entity_id, policy):
+        raise Unauthorized(entity_id=entity_id, permission=policy)
+
+
 def _current_coordinator(hass: HomeAssistant) -> ScanCoordinator | None:
     """Return the most-recently-set-up scan coordinator from hass.data,
     or None if no entry is configured. Views resolve through this on
@@ -306,6 +339,7 @@ class ScanCapabilitiesView(HomeAssistantView):
         else:
             return self.json_message("select a scanner with entity_id", status_code=400)
         coord = live[entry_id]["coordinator"]
+        check_permission(self._hass, request["hass_user"], coord, POLICY_READ)
         await coord.async_refresh_capabilities()
         if coord.capability_cache.closed:
             return self.json_message("integration unloaded", status_code=503)
@@ -369,6 +403,7 @@ class ScanStartView(HomeAssistantView):
             return self.json_message(str(exc), status_code=404)
         if coord is None:
             return self.json_message("integration not configured", status_code=503)
+        check_permission(self._hass, request["hass_user"], coord, POLICY_CONTROL)
         try:
             scan = await coord.start_scan(
                 source=source, dpi=dpi, color=color, duplex=duplex,
@@ -443,6 +478,7 @@ class ScanCancelView(HomeAssistantView):
             return self.json_message(str(exc), status_code=404)
         if coord is None:
             return self.json_message("integration not configured", status_code=503)
+        check_permission(self._hass, request["hass_user"], coord, POLICY_CONTROL)
         scan = coord.get(scan_id)
         if scan is None:
             return self.json_message("scan not found", status_code=404)
@@ -482,6 +518,7 @@ class ScanBacksView(ScanCancelView):
             return self.json_message(str(exc), status_code=404)
         if coord is None:
             return self.json_message("integration not configured", status_code=503)
+        check_permission(self._hass, request["hass_user"], coord, POLICY_CONTROL)
         if coord.get(scan_id) is None:
             return self.json_message("scan not found", status_code=404)
         try:
@@ -512,6 +549,7 @@ class ScanFileView(HomeAssistantView):
         coord = self._coord
         if coord is None:
             return self.json_message("integration not configured", status_code=503)
+        check_permission(self._hass, request["hass_user"], coord, POLICY_READ)
         scan = coord.get(scan_id)
         # Status precedence:
         #   404 — scan_id unknown OR file already TTL-purged from disk

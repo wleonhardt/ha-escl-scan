@@ -4,6 +4,31 @@ All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versions follow SemVer and
 match `custom_components/escl_scan/manifest.json`.
 
+## [0.13.1] - 2026-12-23
+
+### Security
+
+- Starting, canceling and resuming a scan now requires control permission on
+  the scanner's `Current scan` sensor. Downloads and capabilities require read
+  permission. Ordinary users and administrators are unaffected. Read-only users
+  can still download but can no longer start or cancel scans. Automations and
+  scripts run without a user and keep working.
+- Scans in Home Assistant's storage are now readable only by the Home Assistant
+  system user (folder `0700`, files `0600`). Folder copies keep the permissions
+  of their destination so other tools can still read them.
+- Removing the integration now deletes its retained scans, not only their
+  metadata. Folder copies are never deleted.
+- A saved scanner password no longer follows the scanner to a newly discovered
+  address unless **Verify TLS certificate** is on. Discovery is unauthenticated,
+  so the address change is logged and left for you to confirm in the settings.
+  Scanners without a password still follow address changes.
+
+### Documentation
+
+- Local media, the destination used by the 0.13.0 migration, is visible to every
+  signed-in Home Assistant user through the media browser. It is private from
+  the public internet, not from other users of your Home Assistant.
+
 ## [0.13.0] - 2026-12-23
 
 ### Private scan migration

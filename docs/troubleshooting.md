@@ -11,6 +11,7 @@ a successful job. Idle describes the integration's current job, not connectivity
 | Symptom | What to do |
 | --- | --- |
 | Device is not discovered | Discovery may not cross VLANs. Use [manual setup](installation.md#add-the-device) with the advertised host, port, path and TLS setting. |
+| Scanner changed address and stopped responding | With a saved password and **Verify TLS certificate** off, a newly discovered address is not adopted automatically. Check the log, then update the host in the integration settings. |
 | Setup cannot connect | Confirm Home Assistant can reach the endpoint, then check path, TLS and credentials. A working web management page may use a different port/path from eSCL. |
 | TLS handshake failure | If the device needs older ciphers, explicitly enable **Allow legacy cipher suites**. Do not enable it for unrelated connection errors. |
 | Certificate verification error | Match **Verify TLS certificate** to the device's certificate/trust setup. This is separate from cipher compatibility. |

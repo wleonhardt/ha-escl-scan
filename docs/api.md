@@ -96,8 +96,10 @@ folder watcher.
 ## Download
 
 `GET /api/escl_scan/file/{scan_id}` streams `application/pdf` with a generated
-filename and `Cache-Control: private, no-store`. Authentication is required;
-the URL is not a public sharing link.
+filename and `Cache-Control: private, no-store`. Authentication and read
+permission on the scanner's `Current scan` sensor are required; the URL is not
+a public sharing link. Start, cancel and back-side requests and actions need
+control permission on that sensor and return 401 without it.
 
 A known scan that is not successfully complete returns 409. Unknown, expired or
 missing files return 404. The latest retained successful PDF remains available

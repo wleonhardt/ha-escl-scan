@@ -92,7 +92,12 @@ Only the latest successful scan is listed; this is not an archive of all PDFs.
 Failed or canceled scans do not replace it. Expired or missing files show an
 explanation instead of a download link. Set a positive retention period in
 seconds; `0` means immediate expiry, not unlimited storage. Removing the
-integration deletes its latest-result metadata.
+integration deletes its retained scans and their metadata. Folder copies stay.
+
+Retained scans are stored so that only the Home Assistant system user can read
+them. Downloading needs read permission on the scanner's **Current scan**
+sensor. Starting, canceling and resuming a scan needs control permission, so
+read-only users can download but cannot scan.
 
 An active scan or a waiting back-side pass does **not** resume after a Home
 Assistant restart or integration reload. Saved successful results are separate
@@ -109,6 +114,9 @@ When the integration loads, it redirects a public destination to the
 `escl_scan` folder in Home Assistant's local media directory (usually
 `/media/escl_scan`). Private settings stay unchanged. If private media is
 unavailable, copies pause. Restore local media access and reload the integration.
+Every signed-in Home Assistant user can open local media in the media browser.
+Choose another [private destination](#configure-a-private-destination) if some
+users must not see scans.
 The destination is checked again before each write. If it becomes unsafe while
 running, the copy is skipped. Scanning and authenticated downloads continue.
 

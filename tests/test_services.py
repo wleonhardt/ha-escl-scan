@@ -40,6 +40,20 @@ async def test_services_registered(hass, setup):
     assert hass.services.has_service(DOMAIN, "scan_backs")
 
 
+@pytest.mark.parametrize("service", ["start", "cancel", "scan_backs"])
+async def test_services_reject_read_only_user(hass, setup, hass_read_only_user, service):
+    from homeassistant.core import Context
+    from homeassistant.exceptions import Unauthorized
+
+    _, client = setup
+    with pytest.raises(Unauthorized):
+        await hass.services.async_call(
+            DOMAIN, service, {}, blocking=True,
+            context=Context(user_id=hass_read_only_user.id),
+        )
+    assert client.create_kwargs is None
+
+
 async def test_scan_backs_service_resumes_current_scan(hass, setup):
     coord = hass.data[DOMAIN][setup[0].entry_id]["coordinator"]
     with pytest.raises(ServiceValidationError):

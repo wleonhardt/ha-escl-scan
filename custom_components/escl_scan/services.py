@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from homeassistant.auth.permissions.const import POLICY_CONTROL
 from homeassistant.core import (
     HomeAssistant,
     ServiceCall,
@@ -15,7 +16,7 @@ from homeassistant.core import (
     SupportsResponse,
     callback,
 )
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, UnknownUser
 import voluptuous as vol
 
 from .const import DOMAIN
@@ -56,14 +57,20 @@ SCAN_BACKS_SCHEMA = vol.Schema({
 })
 
 
-def _coordinator(hass: HomeAssistant) -> ScanCoordinator:
-    from . import _current_coordinator  # avoid an import cycle at module load
+async def _coordinator(hass: HomeAssistant, call: ServiceCall) -> ScanCoordinator:
+    """Resolve the scanner. Calls without a user, such as automations, are trusted."""
+    from . import _current_coordinator, check_permission  # avoid an import cycle at module load
 
     coord = _current_coordinator(hass)
     if coord is None:
         raise ServiceValidationError(
             translation_domain=DOMAIN, translation_key="not_configured"
         )
+    if call.context.user_id is not None:
+        user = await hass.auth.async_get_user(call.context.user_id)
+        if user is None:
+            raise UnknownUser(context=call.context, permission=POLICY_CONTROL)
+        check_permission(hass, user, coord, POLICY_CONTROL)
     return coord
 
 
@@ -73,7 +80,7 @@ def async_register_services(hass: HomeAssistant) -> None:
         return
 
     async def _start(call: ServiceCall) -> ServiceResponse:
-        coord = _coordinator(hass)
+        coord = await _coordinator(hass, call)
         try:
             scan = await coord.start_scan(
                 source=call.data.get(ATTR_SOURCE),
@@ -93,7 +100,7 @@ def async_register_services(hass: HomeAssistant) -> None:
         return result if call.return_response else None
 
     async def _cancel(call: ServiceCall) -> None:
-        coord = _coordinator(hass)
+        coord = await _coordinator(hass, call)
         scan_id = call.data.get(ATTR_SCAN_ID)
         scan = coord.get(scan_id) if scan_id else coord.current
         if scan is None or scan.is_terminal():
@@ -104,7 +111,7 @@ def async_register_services(hass: HomeAssistant) -> None:
             raise ServiceValidationError("scan is already finishing or terminal")
 
     async def _scan_backs(call: ServiceCall) -> ServiceResponse:
-        coord = _coordinator(hass)
+        coord = await _coordinator(hass, call)
         scan_id = call.data.get(ATTR_SCAN_ID)
         scan = coord.get(scan_id) if scan_id else coord.current
         if scan is None:

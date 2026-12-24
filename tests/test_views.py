@@ -165,6 +165,18 @@ async def test_file_precedence_404_409(api):
 
 
 @pytest.mark.parametrize("path", ["start", "cancel", "scan_backs"])
+async def test_read_only_user_cannot_control_scanner(
+    hass_client, hass_read_only_access_token, api, path,
+):
+    _, _, coord = api
+    limited = await hass_client(hass_read_only_access_token)
+    with patch.object(coord, "start_scan") as start:
+        response = await limited.post(f"/api/escl_scan/{path}", json={"scan_id": "some-scan"})
+        assert response.status == 401
+        start.assert_not_called()
+
+
+@pytest.mark.parametrize("path", ["start", "cancel", "scan_backs"])
 async def test_explicit_target_rejects_foreign_sensor_without_device_io(api, path):
     http, client, coord = api
     with patch.object(coord, "start_scan") as start:

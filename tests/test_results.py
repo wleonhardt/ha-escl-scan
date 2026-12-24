@@ -1,6 +1,5 @@
 """Retained results survive reload without reviving scanner jobs or private files."""
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -39,7 +38,9 @@ async def complete(coord):
     return scan
 
 
-async def test_latest_survives_idle_and_reload_with_authenticated_file(hass, create):
+async def test_latest_survives_idle_and_reload_with_authenticated_file(
+    hass, create, hass_admin_user,
+):
     coord = create()
     scan = await complete(coord)
     before = coord.latest.snapshot()
@@ -57,7 +58,7 @@ async def test_latest_survives_idle_and_reload_with_authenticated_file(hass, cre
     hass.data[DOMAIN] = {"result-entry": {"coordinator": restored}}
     view = ScanFileView(hass)
     assert view.requires_auth
-    response = await view.get(None, scan.scan_id)
+    response = await view.get({"hass_user": hass_admin_user}, scan.scan_id)
     assert response.status == 200 and response.headers["Cache-Control"] == "private, no-store"
 
 
@@ -139,14 +140,24 @@ async def test_file_check_race_never_returns_the_newer_pdf_for_an_older_id(creat
         assert await coord.async_download_file(scan.scan_id) is None
 
 
-async def test_entry_removal_deletes_only_its_metadata(hass, create, hass_storage):
+async def test_entry_removal_deletes_metadata_and_retained_scans(
+    hass, create, hass_storage, tmp_path,
+):
     coord = create()
-    scan = await complete(coord)
+    await complete(coord)
     await coord.async_shutdown()
+    hass.config.config_dir = str(tmp_path)
+    storage = tmp_path / ".storage" / "escl_scan"
+    storage.mkdir(parents=True)
+    names = ["scan-20260601-123456-platen-0123456789ab.pdf",
+             "scan-20260601-123456-feeder-0123456789ab.pdf.fronts"]
+    for name in names:
+        (storage / name).write_bytes(VALID_PDF)
+    (storage / "unrelated.txt").write_bytes(b"keep")
     entry = MockConfigEntry(domain=DOMAIN, entry_id="result-entry", data={})
     await async_remove_entry(hass, entry)
     assert store_key(entry.entry_id) not in hass_storage
-    assert Path(scan.file_path).exists()
+    assert [path.name for path in storage.iterdir()] == ["unrelated.txt"]
 
 
 async def test_reduced_ttl_and_file_touch_never_extend_saved_expiry(hass, create, tmp_path):

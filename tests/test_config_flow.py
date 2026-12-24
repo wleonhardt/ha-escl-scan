@@ -198,6 +198,23 @@ async def test_discovery_uuid_reconciles_serial_id_and_preserves_options(hass):
 
 
 @pytest.mark.parametrize(
+    ("verified", "expected_host"), [(False, "192.0.2.10"), (True, "192.0.2.20")],
+)
+async def test_rediscovery_never_sends_password_to_unverified_new_address(
+    hass, verified, expected_host,
+):
+    entry = MockConfigEntry(
+        domain=DOMAIN, unique_id="uuid-abc",
+        data={CONF_HOST: "192.0.2.10", "password": "secret", "verify_tls": verified},
+    )
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=_zeroconf())
+    assert result["reason"] == "already_configured"
+    assert entry.data[CONF_HOST] == expected_host
+
+
+@pytest.mark.parametrize(
     ("source", "saved_port", "options_port", "expected_port"),
     [
         (config_entries.SOURCE_USER, 80, None, 80),

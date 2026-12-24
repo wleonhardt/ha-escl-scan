@@ -291,6 +291,17 @@ async def test_happy_path_streams_and_commits(make_coord):
     assert not list(coord._storage.glob("*.part*"))  # no scratch leak
 
 
+async def test_scan_storage_is_owner_only(make_coord):
+    coord = make_coord(FakeClient(docs=[[VALID_PDF], [VALID_PDF]]))
+    coord._storage.mkdir(mode=0o755, exist_ok=True)
+    coord._storage.chmod(0o755)
+    scan = await coord.start_scan()
+    await _drive(coord, scan)
+    assert scan.state == "completed"
+    assert coord._storage.stat().st_mode & 0o777 == 0o700
+    assert scan.file_path.stat().st_mode & 0o777 == 0o600
+
+
 async def test_streamed_in_multiple_chunks(make_coord):
     parts = [VALID_PDF[i:i + 64] for i in range(0, len(VALID_PDF), 64)]
     coord = make_coord(FakeClient(docs=[parts]))
