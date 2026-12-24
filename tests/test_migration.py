@@ -175,3 +175,40 @@ async def test_private_folder_unchanged(hass, folders):
     assert await m.configure_copies(hass, entry) == custom
     assert not target.exists()
     assert not ir.async_get(hass).async_get_issue(DOMAIN, m.issue_id(entry.entry_id))
+
+
+@pytest.mark.parametrize("existing", [None, b"unrelated", PDF])
+async def test_migration_without_hard_links(hass, folders, existing):
+    entry, public, target = folders
+    src = public / NAME
+    src.write_bytes(PDF)
+    await m.configure_copies(hass, entry)
+    snapshot = await hass.async_add_executor_job(m.preview, hass, [str(public)])
+    if existing is not None:
+        (target / NAME).write_bytes(existing)
+    with patch.object(m.os, "link", side_effect=PermissionError("no hard links")):
+        moved = await hass.async_add_executor_job(m.migrate, hass, *snapshot)
+    if existing == b"unrelated":
+        assert moved == 0 and src.read_bytes() == PDF
+        assert (target / NAME).read_bytes() == b"unrelated"
+    else:
+        assert moved == 1 and not src.exists()
+        assert (target / NAME).read_bytes() == PDF
+        if existing is None:
+            assert (target / NAME).stat().st_mode & 0o777 == 0o600
+    assert not list(target.glob(".*.tmp"))
+
+
+async def test_failed_publication_without_hard_links_keeps_source(hass, folders):
+    entry, public, target = folders
+    src = public / NAME
+    src.write_bytes(PDF)
+    await m.configure_copies(hass, entry)
+    snapshot = await hass.async_add_executor_job(m.preview, hass, [str(public)])
+    with (
+        patch.object(m.os, "link", side_effect=PermissionError("no hard links")),
+        patch.object(m.os, "rename", side_effect=OSError("read-only")),
+    ):
+        assert await hass.async_add_executor_job(m.migrate, hass, *snapshot) == 0
+    assert src.read_bytes() == PDF
+    assert not list(target.iterdir())

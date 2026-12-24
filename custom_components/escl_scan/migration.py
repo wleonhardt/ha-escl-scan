@@ -164,9 +164,18 @@ def _move(hass: HomeAssistant, item: Candidate, target: Path) -> None:
             raise UnsafeCopy("verification_failed")
         try:
             os.link(tmp, dest)  # Atomic publication without overwriting an existing file.
+            exists = False
         except FileExistsError:
-            if dest.is_symlink() or not dest.is_file() or source.samefile(dest):
-                raise UnsafeCopy("collision") from None
+            exists = True
+        except OSError:
+            # No hard links here (CIFS, exFAT). A rename is still atomic, so a
+            # crash cannot leave a partial file under the final name. Nothing
+            # else writes this scan's name, so check-then-rename is sufficient.
+            exists = os.path.lexists(dest)
+            if not exists:
+                os.rename(tmp, dest)
+        if exists and (dest.is_symlink() or not dest.is_file() or source.samefile(dest)):
+            raise UnsafeCopy("collision")
         # Make the new directory entry durable before removing the only public copy.
         directory_fd = os.open(target, os.O_RDONLY | os.O_DIRECTORY)
         try:
