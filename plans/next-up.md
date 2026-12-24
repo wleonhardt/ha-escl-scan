@@ -5,10 +5,9 @@
 - Security review of 0.13.0 on 2026-12-23: findings 1 to 5 fixed and released as
   0.13.1 the same day.
   [Decision](decisions/2026-12-23-permissions-and-private-storage.md).
-  Still queued from the same review: migration without hard links, repair that
-  closes with skipped files left public, repair with no way to dismiss, stale
-  `.tmp` copies after a crash, pypdf floor, cap on documents per job, DOCTYPE
-  rejection, pinned GitHub Actions and a gated release workflow.
+  Findings 6 to 15 are queued as tasks H6 to H15 with fixes, tests and release
+  grouping in the [hardening plan](security-hardening-2026-12-23.md). Next:
+  H6 to H9 as 0.13.2, because they complete the public-copy migration.
 
 - HP job URL fix released as 0.12.8 on 2026-11-14. HP returns job addresses
   with its own IP and port 80, so discovered entries on port 8080 could not
