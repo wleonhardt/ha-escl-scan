@@ -36,7 +36,12 @@ from homeassistant.helpers.device_registry import DeviceInfo
 
 from .capability_cache import CapabilityCache
 from .const import DOMAIN, EVENT_COMPLETED, EVENT_STATE_CHANGED
-from .copy_policy import UnsafeCopy, private_directory, update_copy_issue
+from .copy_policy import (
+    UnsafeCopy,
+    private_directory,
+    remove_stale_temporary,
+    update_copy_issue,
+)
 from .results import LatestScan, inspect_file
 from .scanner import (
     DEFAULT_REGION,
@@ -241,6 +246,7 @@ def _copy_into(hass: HomeAssistant, src: Path, directory: Path) -> Path:
     file. Returns the final path."""
     directory = private_directory(hass, directory)
     directory.mkdir(parents=True, exist_ok=True)
+    remove_stale_temporary(directory)
     dest = directory / src.name
     _require_storage_space(directory, src.stat().st_size)
     tmp = directory / f".{uuid.uuid4().hex}.tmp"

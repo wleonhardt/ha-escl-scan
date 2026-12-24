@@ -2,6 +2,9 @@
 
 import os
 from pathlib import Path
+import re
+import stat
+import time
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
@@ -28,6 +31,27 @@ def private_directory(hass: HomeAssistant, raw: str | Path) -> Path:
     except (OSError, RuntimeError) as exc:
         raise UnsafeCopy("path_not_allowed") from exc
     raise UnsafeCopy("path_not_allowed")
+
+
+_TEMPORARY = re.compile(r"\.[0-9a-f]{32}\.tmp")
+
+
+def remove_stale_temporary(directory: Path) -> None:
+    """Blocking: delete copies a crash left behind. They hold whole documents.
+
+    Only this integration's own temporary names, only regular files, and only
+    after an hour, so a copy that is being written now is never touched.
+    """
+    cutoff = time.time() - 3600
+    for path in directory.iterdir():
+        if not _TEMPORARY.fullmatch(path.name):
+            continue
+        try:
+            info = path.lstat()
+            if stat.S_ISREG(info.st_mode) and info.st_mtime < cutoff:
+                path.unlink()
+        except OSError:
+            pass
 
 
 @callback

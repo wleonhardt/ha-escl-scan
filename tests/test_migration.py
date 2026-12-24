@@ -279,3 +279,36 @@ async def test_unavailable_media_can_be_checked_again(hass, folders):
     assert form["type"] == "form" and form["step_id"] == "confirm"
     assert form["description_placeholders"]["count"] == "1"
     assert (public / NAME).exists()
+
+
+async def test_stale_temporary_copies_are_removed_before_writing(hass, folders):
+    import os
+    import time
+
+    from custom_components.escl_scan.coordinator import _copy_into
+
+    entry, public, target = folders
+    await m.configure_copies(hass, entry)
+    old = time.time() - 7200
+    stale = target / f".{'a' * 32}.tmp"
+    fresh = target / f".{'b' * 32}.tmp"
+    other = target / ".notes.tmp"
+    link = target / f".{'c' * 32}.tmp"
+    for path in (stale, fresh, other):
+        path.write_bytes(PDF)
+    link.symlink_to(other)
+    for path in (stale, other):
+        os.utime(path, (old, old))
+    os.utime(link, (old, old), follow_symlinks=False)
+
+    assert await hass.async_add_executor_job(m.migrate, hass, target, []) == 0
+    assert not stale.exists()
+    assert fresh.exists() and other.exists() and link.is_symlink()
+
+    stale.write_bytes(PDF)
+    os.utime(stale, (old, old))
+    scan = public.parent / NAME
+    scan.write_bytes(PDF)
+    await hass.async_add_executor_job(_copy_into, hass, scan, target)
+    assert not stale.exists() and (target / NAME).read_bytes() == PDF
+    assert fresh.exists() and other.exists() and link.is_symlink()

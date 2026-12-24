@@ -19,7 +19,12 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
 
 from .const import CONF_COPY_DIR, DOMAIN
-from .copy_policy import UnsafeCopy, private_directory, update_copy_issue
+from .copy_policy import (
+    UnsafeCopy,
+    private_directory,
+    remove_stale_temporary,
+    update_copy_issue,
+)
 
 _LOGGER = logging.getLogger(__name__)
 _NAME = re.compile(r"scan-[0-9]{8}-[0-9]{6}-(?:feeder|platen)-[a-f0-9]{12}\.pdf")
@@ -206,6 +211,10 @@ def _move(hass: HomeAssistant, item: Candidate, target: Path) -> None:
 
 def migrate(hass: HomeAssistant, target: Path, files: list[Candidate]) -> int:
     """Each document succeeds independently. Never remove a failed source."""
+    try:
+        remove_stale_temporary(target)
+    except OSError:
+        pass
     moved = 0
     for item in files:
         try:
