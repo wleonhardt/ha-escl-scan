@@ -33,7 +33,7 @@ def folders(hass, tmp_path):
     return entry, public, media / DOMAIN
 
 
-async def start(hass, entry):
+async def start(hass, entry, expected="form"):
     assert await async_setup_component(hass, "repairs", {})
     with (
         patch("custom_components.escl_scan._sync_lovelace_resources"),
@@ -47,7 +47,7 @@ async def start(hass, entry):
         await hass.async_block_till_done()
     manager = hass.data["repairs"]["flow_manager"]
     result = await manager.async_init(DOMAIN, data={"issue_id": m.issue_id(entry.entry_id)})
-    assert result["type"] == "form"
+    assert result["type"] == expected
     return manager, result
 
 
@@ -67,10 +67,15 @@ async def test_setup_and_guided_migration(hass, folders):
     assert NAME in result["description_placeholders"]["files"]
     assert src.exists() and not (target / NAME).exists()
     with patch("homeassistant.components.persistent_notification.async_create") as notify:
-        done = await manager.async_configure(result["flow_id"], {})
-    assert done["type"] == "create_entry"
+        review = await manager.async_configure(result["flow_id"], {})
     assert "Secured 1" in notify.call_args.args[1]
     assert (target / NAME).read_bytes() == PDF and not src.exists()
+    # A matching name that is not a PDF stays public: the repair must say so.
+    assert review["type"] == "form" and review["step_id"] == "skipped"
+    assert NAME.replace("platen", "feeder") in review["description_placeholders"]["files"]
+    assert await m.pending(hass, entry.entry_id).async_load()
+    done = await manager.async_configure(result["flow_id"], {})
+    assert done["type"] == "create_entry"
     assert len(list(public.iterdir())) == 4
     assert (public / "nested" / NAME).read_bytes() == PDF
     assert not await m.pending(hass, entry.entry_id).async_load()
@@ -128,7 +133,7 @@ async def test_no_loss_on_copy_error(hass, folders, cause):
         output.write(b"broken" if cause == "corrupt" else source.read())
 
     with patch.object(m.shutil, "copyfileobj", copy):
-        assert await hass.async_add_executor_job(m.migrate, hass, *snapshot) == 0
+        assert await hass.async_add_executor_job(m.migrate, hass, *snapshot[:2]) == 0
     assert src.read_bytes() == PDF
     assert not list(target.glob("*.tmp"))
 
@@ -187,7 +192,7 @@ async def test_migration_without_hard_links(hass, folders, existing):
     if existing is not None:
         (target / NAME).write_bytes(existing)
     with patch.object(m.os, "link", side_effect=PermissionError("no hard links")):
-        moved = await hass.async_add_executor_job(m.migrate, hass, *snapshot)
+        moved = await hass.async_add_executor_job(m.migrate, hass, *snapshot[:2])
     if existing == b"unrelated":
         assert moved == 0 and src.read_bytes() == PDF
         assert (target / NAME).read_bytes() == b"unrelated"
@@ -209,6 +214,68 @@ async def test_failed_publication_without_hard_links_keeps_source(hass, folders)
         patch.object(m.os, "link", side_effect=PermissionError("no hard links")),
         patch.object(m.os, "rename", side_effect=OSError("read-only")),
     ):
-        assert await hass.async_add_executor_job(m.migrate, hass, *snapshot) == 0
+        assert await hass.async_add_executor_job(m.migrate, hass, *snapshot[:2]) == 0
     assert src.read_bytes() == PDF
     assert not list(target.iterdir())
+
+
+async def test_linked_scan_is_listed_and_never_moved(hass, folders):
+    entry, public, target = folders
+    linked = public / NAME
+    linked.write_bytes(PDF)
+    m.os.link(linked, public / "other-name.pdf")
+    manager, form = await start(hass, entry)
+    assert form["description_placeholders"]["count"] == "0"
+    review = await manager.async_configure(form["flow_id"], {})
+    assert review["step_id"] == "skipped"
+    assert NAME in review["description_placeholders"]["files"]
+    done = await manager.async_configure(form["flow_id"], {})
+    assert done["type"] == "create_entry"
+    assert linked.read_bytes() == PDF and not (target / NAME).exists()
+    assert not await m.pending(hass, entry.entry_id).async_load()
+    assert not ir.async_get(hass).async_get_issue(DOMAIN, m.issue_id(entry.entry_id))
+
+
+async def test_new_scan_during_skipped_review_returns_to_confirmation(hass, folders):
+    entry, public, _ = folders
+    (public / NAME).write_bytes(b"not a pdf")
+    manager, form = await start(hass, entry)
+    review = await manager.async_configure(form["flow_id"], {})
+    assert review["step_id"] == "skipped"
+    (public / NAME.replace("platen", "feeder")).write_bytes(PDF)
+    again = await manager.async_configure(form["flow_id"], {})
+    assert again["step_id"] == "confirm"
+    assert again["description_placeholders"]["count"] == "1"
+
+
+async def test_replaced_public_folder_can_be_dismissed_without_touching_files(hass, folders):
+    entry, public, target = folders
+    (public / NAME).write_bytes(PDF)
+    await m.configure_copies(hass, entry)
+    moved = public.with_name("moved")
+    public.rename(moved)
+    public.symlink_to(moved, target_is_directory=True)
+    manager, menu = await start(hass, entry, "menu")
+    assert menu["step_id"] == "unavailable" and menu["menu_options"] == ["confirm", "stop"]
+    with patch("homeassistant.components.persistent_notification.async_create") as notify:
+        done = await manager.async_configure(menu["flow_id"], {"next_step_id": "stop"})
+    assert done["type"] == "create_entry"
+    assert str(public) in notify.call_args.args[1]
+    assert (moved / NAME).read_bytes() == PDF and not (target / NAME).exists()
+    assert not await m.pending(hass, entry.entry_id).async_load()
+    assert not ir.async_get(hass).async_get_issue(DOMAIN, m.issue_id(entry.entry_id))
+
+
+async def test_unavailable_media_can_be_checked_again(hass, folders):
+    entry, public, target = folders
+    (public / NAME).write_bytes(PDF)
+    await m.configure_copies(hass, entry)
+    hidden = target.parent.with_name("media-away")
+    target.parent.rename(hidden)
+    manager, menu = await start(hass, entry, "menu")
+    assert menu["step_id"] == "unavailable"
+    hidden.rename(target.parent)
+    form = await manager.async_configure(menu["flow_id"], {"next_step_id": "confirm"})
+    assert form["type"] == "form" and form["step_id"] == "confirm"
+    assert form["description_placeholders"]["count"] == "1"
+    assert (public / NAME).exists()

@@ -114,20 +114,30 @@ class Candidate:
     modified: int
 
 
-def _candidate(path: Path) -> Candidate | None:
+def _candidate(path: Path) -> Candidate | str | None:
+    """A scan to move, why a regular file stays in place, or None for anything else."""
     info = path.lstat()
-    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+    if not stat.S_ISREG(info.st_mode):
         return None
+    if info.st_nlink != 1:
+        return "has other hard links"
     with path.open("rb") as stream:
         if stream.read(5) != b"%PDF-":
-            return None
+            return "not a PDF"
     return Candidate(path, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
 
 
-def preview(hass: HomeAssistant, sources: list[str]) -> tuple[Path, list[Candidate]]:
-    """Inspect only the configured public directories, never their subdirectories."""
+def preview(
+    hass: HomeAssistant, sources: list[str]
+) -> tuple[Path, list[Candidate], list[tuple[Path, str]]]:
+    """Inspect only the configured public directories, never their subdirectories.
+
+    Matching names that cannot be moved safely are returned with the reason,
+    because they stay public and the user must review them.
+    """
     target = _media(hass)
     files = []
+    skipped = []
     for raw in sources:
         source = Path(raw)
         if _public(hass, source) != source:
@@ -138,8 +148,11 @@ def preview(hass: HomeAssistant, sources: list[str]) -> tuple[Path, list[Candida
             continue
         for child in children:
             if _NAME.fullmatch(child.name) and (item := _candidate(child)):
-                files.append(item)
-    return target, files
+                if isinstance(item, Candidate):
+                    files.append(item)
+                else:
+                    skipped.append((child, item))
+    return target, files, skipped
 
 
 def _digest(path: Path) -> bytes:

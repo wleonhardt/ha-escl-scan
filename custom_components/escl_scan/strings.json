@@ -80,6 +80,18 @@
           "confirm": {
             "title": "Secure previous scan copies",
             "description": "Files left in www can be downloaded without signing in. Found {count} PDFs matching the eSCL Scan naming pattern. Confirm only if these are your scans. Submit to copy them to `{target}`, verify each copy and remove its public original. Different files at the destination are never overwritten. If no files match, submit to close this repair. Review other files manually.\n\n{files}"
+          },
+          "skipped": {
+            "title": "Files left in the public folder",
+            "description": "These files match the eSCL Scan naming pattern but were not moved. They can still be downloaded without signing in. Move or delete them yourself, then submit to close this repair.\n\n{files}"
+          },
+          "unavailable": {
+            "title": "Cannot check the folders",
+            "description": "The former public folder or private media storage could not be verified. The folder may have been renamed or replaced, or local media may be unavailable. Fix the location and check again, or stop tracking. Stopping moves and deletes nothing.",
+            "menu_options": {
+              "confirm": "Check again",
+              "stop": "Stop tracking this folder"
+            }
           }
         },
         "error": {
@@ -87,7 +99,7 @@
           "remaining": "Some files remain. Check free space, permissions and conflicting names, then retry."
         },
         "abort": {
-          "unavailable": "Unable to verify the public folder or private media storage. Check both locations and reopen the repair."
+          "unavailable": "This repair no longer applies. The scanner was removed or no public folder is tracked."
         }
       }
     },
