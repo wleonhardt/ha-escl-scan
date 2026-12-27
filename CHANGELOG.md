@@ -4,6 +4,16 @@ All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versions follow SemVer and
 match `custom_components/escl_scan/manifest.json`.
 
+## [0.13.3] - 2026-12-27
+
+### Added
+
+- Timing diagnostics for slow scans. With debug logging enabled for the
+  integration, each scan logs lines starting with `timing:`. They show the
+  requested format, resolution and region, how long each document waited on
+  retries before the scanner sent it, how long its transfer took, and how long
+  each phase of the scan took in total. Nothing changes without debug logging.
+
 ## [0.13.2] - 2026-12-23
 
 ### Fixed

@@ -599,9 +599,14 @@ class ScanCoordinator:
         # during the detect_source() network round-trip below.
         self._starting = True
         self._starting_task = asyncio.current_task()
+        preflight_started = time.monotonic()
         try:
             caps = await self.async_refresh_capabilities()
             actual_source = source or await self._client.detect_source()
+            _LOGGER.debug(
+                "timing: capabilities and source detection took %.2fs",
+                time.monotonic() - preflight_started,
+            )
             if duplex is True and actual_source != "Feeder":
                 raise ValueError("Two-sided scanning requires the feeder; load it or select Feeder")
             actual_dpi = dpi or self._default_dpi
@@ -662,6 +667,10 @@ class ScanCoordinator:
         _LOGGER.info(
             "started scan %s (source=%s dpi=%s color=%s duplex=%s)",
             scan_id, actual_source, actual_dpi, actual_color, actual_duplex,
+        )
+        _LOGGER.debug(
+            "timing: scan %s requests %s at %d dpi, region %dx%d (1/300 inch)",
+            scan_id, scan.document_format, scan.dpi, *scan.region,
         )
         return scan
 
@@ -789,10 +798,17 @@ class ScanCoordinator:
     async def _drive_scan(self, scan: TrackedScan) -> None:
         """Foreground orchestration of a single scan job."""
         parts: list[_PdfFileWriter] = []
+        # Timing diagnostics: (phase, time it finished), logged once at the end.
+        marks = [("", time.monotonic())]
+
+        def mark(phase: str) -> None:
+            marks.append((phase, time.monotonic()))
+
         try:
             async with self._storage_lock:
                 deleted = await self._file_job(self._ensure_storage_and_purge)
                 self._reap_tracked(deleted)
+            mark("storage")
             if scan.is_terminal():
                 return
             try:
@@ -800,6 +816,7 @@ class ScanCoordinator:
             except Exception as exc:
                 self._mark_terminal(scan, STATE_FAILED, None, error=_scan_error(exc))
                 return
+            mark("create job")
 
             if scan.is_terminal():
                 return
@@ -812,12 +829,14 @@ class ScanCoordinator:
             scan.file_path = self._storage / scan.filename
 
             parts = await self._stream_documents(scan)
+            mark("stream")
 
             if scan.is_terminal():
                 return
 
             # Validate + assemble; marks the scan failed itself on error.
             pdf_pages = await self._assemble_result(scan, parts)
+            mark("assemble")
             if pdf_pages is None:
                 return
 
@@ -835,6 +854,7 @@ class ScanCoordinator:
                     final_reasons = info.state_reasons
             except Exception:
                 pass
+            mark("final status")
 
             if scan.is_terminal():
                 return
@@ -858,6 +878,7 @@ class ScanCoordinator:
                     _LOGGER.warning(
                         "scan %s: copy to %s failed: %s", scan.scan_id, self._copy_dir, exc
                     )
+            mark("copy")
             self._mark_terminal(scan, final_state, final_reasons, error=None)
             if await self.latest.async_reconcile():
                 self._notify()
@@ -883,6 +904,15 @@ class ScanCoordinator:
                 await self._file_job(writer.cleanup)
             if scan.file_path is not None and scan.state != STATE_COMPLETED:
                 await self._file_job(_safe_unlink, scan.file_path)
+            mark("cleanup")
+            _LOGGER.debug(
+                "timing: scan %s %s in %.2fs: %s",
+                scan.scan_id, scan.state, marks[-1][1] - marks[0][1],
+                ", ".join(
+                    f"{phase}={end - start:.2f}s"
+                    for (_, start), (phase, end) in zip(marks, marks[1:], strict=False)
+                ),
+            )
             self._driver_tasks.pop(scan.scan_id, None)
             if not self._shutting_down:
                 hold = self._hass.loop.create_task(self._terminal_hold(scan))
@@ -991,7 +1021,12 @@ class ScanCoordinator:
                     break
                 if scan.document_format != "application/pdf":
                     encoded_size = writer.bytes_written
+                    convert_started = time.monotonic()
                     await self._file_job(writer.convert_image, scan.document_format, scan.dpi)
+                    _LOGGER.debug(
+                        "timing: converting document %d to PDF took %.2fs",
+                        doc_index, time.monotonic() - convert_started,
+                    )
                     scan.document_bytes += max(0, writer.bytes_written - encoded_size)
                 doc_index += 1
                 scan.pages_done = max(scan.pages_done, scan.front_pages + doc_index)

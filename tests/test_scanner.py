@@ -273,6 +273,19 @@ async def test_next_document_retries_503_while_job_alive(scanner, monkeypatch):
     assert bytes(buf) == VALID_PDF
 
 
+async def test_next_document_logs_retry_timing(scanner, monkeypatch, caplog):
+    monkeypatch.setattr("custom_components.escl_scan.scanner.asyncio.sleep", _no_sleep)
+    caplog.set_level("DEBUG", logger="custom_components.escl_scan.scanner")
+    scanner._backend.job_state = b"Processing"
+    scanner._backend.next_prelude = [503, 503]
+    async for _ in scanner.iter_next_document(_url(scanner)):
+        pass
+    # Two backoff sleeps (0.5s + 1s) are reported even though the test skips them.
+    assert "timing: NextDocument 200 after 2 retries" in caplog.text
+    assert "(1.50s asleep)" in caplog.text
+    assert f"{len(VALID_PDF)} bytes" in caplog.text
+
+
 async def test_next_document_503_on_terminal_job_means_done(scanner):
     # HP: 503 after the last page with JobInfo already Completed → stop.
     scanner._backend.next_prelude = [503]

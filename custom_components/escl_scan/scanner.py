@@ -789,25 +789,50 @@ class ScannerClient:
             await self.get_scanner_status()
         if self._feeder_job and "next_page_delay" in self.quirks:
             await asyncio.sleep(max(0, self._next_page_at - loop.time()))
+        # Timing diagnostics: where one document's wall-clock time goes.
+        began = loop.time()
+        retries = 0
+        slept = 0.0
         while True:
             started = loop.time()
             async with s.get(
                 next_url, timeout=_STREAM_TIMEOUT
             ) as resp:
+                status = resp.status
                 if resp.status in (404, 410):
                     if "retry_missing_document" not in self.quirks:
+                        _LOGGER.debug(
+                            "timing: NextDocument ended with %d after %d retries, %.2fs",
+                            status, retries, loop.time() - began,
+                        )
                         return
                 elif resp.status not in (500, 503):
                     resp.raise_for_status()
+                    headers_at = loop.time()
+                    size = 0
                     async for chunk in resp.content.iter_chunked(_STREAM_CHUNK):
+                        size += len(chunk)
                         yield chunk
+                    # "body" includes the caller's disk writes between chunks.
+                    _LOGGER.debug(
+                        "timing: NextDocument %d after %d retries: %.2fs retrying "
+                        "(%.2fs asleep), %.2fs to headers, %.2fs body, %d bytes",
+                        status, retries, started - began, slept,
+                        headers_at - started, loop.time() - headers_at, size,
+                    )
                     self._next_page_at = loop.time() + min(1.0, (loop.time() - started) / 2)
                     return
             if not await self._job_still_running(job_url):
+                _LOGGER.debug(
+                    "timing: NextDocument ended with %d after %d retries, %.2fs",
+                    status, retries, loop.time() - began,
+                )
                 return
             if loop.time() >= deadline:
                 raise TimeoutError("scanner document retry deadline exceeded")
             await asyncio.sleep(backoff)
+            retries += 1
+            slept += backoff
             backoff = min(backoff * 2, 3.0)
 
     async def _job_still_running(self, job_url: str) -> bool:

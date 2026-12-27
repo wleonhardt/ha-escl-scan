@@ -359,6 +359,18 @@ async def test_multi_document_merges(make_coord):
     assert not list(coord._storage.glob("*.part*"))  # scratch parts cleaned
 
 
+async def test_scan_logs_phase_timing(make_coord, caplog):
+    caplog.set_level("DEBUG", logger="custom_components.escl_scan.coordinator")
+    coord = make_coord(FakeClient(docs=[[real_pdf(1)], [real_pdf(1)]]))
+    scan = await coord.start_scan()
+    await _drive(coord, scan)
+    line = next(r.getMessage() for r in caplog.records
+                if r.getMessage().startswith(f"timing: scan {scan.scan_id} completed"))
+    for phase in ("storage", "create job", "stream", "assemble", "final status", "copy",
+                  "cleanup"):
+        assert f"{phase}=" in line
+
+
 async def test_multi_document_pages_streamed_in_chunks(make_coord):
     # Each document itself split across TCP chunks, merged into 3 pages.
     doc = real_pdf(1)
