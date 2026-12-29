@@ -43,6 +43,7 @@ from .copy_policy import (
     update_copy_issue,
 )
 from .results import LatestScan, inspect_file
+from .scan_profiles import ScanSelection
 from .scanner import (
     DEFAULT_REGION,
     TERMINAL_JOB_STATES,
@@ -214,7 +215,11 @@ class _PdfFileWriter:
                     raise ValueError("scanner returned an unexpected or multi-frame image")
                 if not 0 < source.width * source.height <= MAX_IMAGE_PIXELS:
                     raise ValueError("scan image exceeds the 40 megapixel limit; lower the DPI")
-                if "A" in source.getbands() or "transparency" in source.info:
+                if expected == "JPEG" and source.mode in ("L", "RGB"):
+                    source.load()  # decoding proves the scanner sent a complete image
+                    with self._tmp.open("rb") as jpeg:
+                        _write_jpeg_pdf(jpeg, output, source.size, source.mode, dpi)
+                elif "A" in source.getbands() or "transparency" in source.info:
                     with (source.convert("RGBA") as rgba,
                           Image.new("RGB", source.size, "white") as rgb):
                         with rgba.getchannel("A") as alpha:
@@ -231,6 +236,43 @@ class _PdfFileWriter:
                 self.tail = stream.read(1024)
         finally:
             dest.unlink(missing_ok=True)
+
+
+def _write_jpeg_pdf(
+    jpeg: io.BufferedReader, output: _StorageFile, size: tuple[int, int], mode: str, dpi: int,
+) -> None:
+    """Wrap one JPEG in a single-page PDF without re-encoding it.
+
+    Pillow's PDF writer would decode and re-compress the page, which loses
+    quality and costs seconds per page on small hosts.
+    """
+    width, height = size
+    page = f"{width * 72 / dpi:.2f} {height * 72 / dpi:.2f}"
+    content = f"q {page.replace(' ', ' 0 0 ')} 0 0 cm /Im0 Do Q".encode()
+    space = "/DeviceGray" if mode == "L" else "/DeviceRGB"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {page}] "
+        "/Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>".encode(),
+        f"<< /Type /XObject /Subtype /Image /Width {width} /Height {height} "
+        f"/ColorSpace {space} /BitsPerComponent 8 /Filter /DCTDecode "
+        f"/Length {os.fstat(jpeg.fileno()).st_size} >>\nstream\n".encode(),
+        b"<< /Length %d >>\nstream\n%b\nendstream" % (len(content), content),
+    ]
+    output.write(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(output.tell())
+        output.write(b"%d 0 obj\n%b" % (number, body))
+        if number == 4:
+            shutil.copyfileobj(jpeg, output)
+            output.write(b"\nendstream")
+        output.write(b"\nendobj\n")
+    xref = output.tell()
+    output.write(b"xref\n0 6\n0000000000 65535 f \n")
+    output.write(b"".join(b"%010d 00000 n \n" % offset for offset in offsets))
+    output.write(b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % xref)
 
 
 def _safe_unlink(path: Path) -> None:
@@ -629,8 +671,17 @@ class ScanCoordinator:
             region = (caps or ScannerCapabilities()).select_region(
                 actual_source, actual_duplex, page_size, width, height,
             )
-            if (selected.document_format != "application/pdf"
-                    and region[0] * region[1] * (selected.dpi / 300) ** 2 > MAX_IMAGE_PIXELS):
+
+            def too_large(selection: ScanSelection) -> bool:
+                return (selection.document_format != "application/pdf"
+                        and region[0] * region[1] * (selection.dpi / 300) ** 2 > MAX_IMAGE_PIXELS)
+
+            if too_large(selected):
+                # A feeder page too large to convert may still scan as native PDF.
+                selected = (caps or ScannerCapabilities()).select_options(
+                    actual_source, actual_color, actual_duplex, actual_dpi, native_pdf_first=True,
+                )
+            if too_large(selected):
                 raise ValueError(
                     "scan image would exceed 40 megapixels; lower the DPI or page size")
 

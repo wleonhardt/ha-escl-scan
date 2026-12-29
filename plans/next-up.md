@@ -2,6 +2,13 @@
 
 ## Queue
 
+- Feeder speed, 2026-12-29. Timing logs released as 0.13.3; feeder scans request
+  JPEG pages from 0.13.4. Measured on the M283fdw: 172 s as PDF, 84 s as JPEG
+  for six pages. Still open: confirm 0.13.4 on the real scanner, measure whether
+  the 1.5 s JobInfo poll slows the scanner, and compare against NAPS2. OCR is
+  not built; the user asked for a size estimate only.
+  [Decision](decisions/2026-12-29-feeder-jpeg-first.md).
+
 - Security review of 0.13.0 on 2026-12-23: findings 1 to 5 fixed and released as
   0.13.1 the same day.
   [Decision](decisions/2026-12-23-permissions-and-private-storage.md).

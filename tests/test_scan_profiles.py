@@ -109,13 +109,40 @@ def test_quirks_are_narrowly_scoped():
     assert not scanner_quirks("Xerox Other")
 
 
-def test_real_redacted_hp_fixture_keeps_native_pdf_and_duplex_independent():
+def test_real_redacted_hp_fixture_uses_jpeg_on_feeder_and_native_pdf_on_platen():
     caps = parse_scanner_capabilities((FIXTURES / "hp-m283fdw-capabilities.xml").read_bytes())
     assert not caps.adf_duplex
-    for source in ("Platen", "Feeder"):
+    # The M283fdw took 172 s for six feeder pages as PDF and 84 s as JPEG.
+    for source, expected in (("Platen", "application/pdf"), ("Feeder", "image/jpeg")):
         selected = caps.select_options(source, "color", False, 300)
-        assert selected.document_format == "application/pdf" and selected.dpi == 300
+        assert selected.document_format == expected and selected.dpi == 300
         assert selected.format_extension
+    fallback = caps.select_options("Feeder", "color", False, 300, native_pdf_first=True)
+    assert fallback.document_format == "application/pdf"
+
+
+@pytest.mark.parametrize("mode,space", [("RGB", b"/DeviceRGB"), ("L", b"/DeviceGray")])
+def test_jpeg_is_embedded_without_reencoding(tmp_path, mode, space):
+    path = tmp_path / "page"
+    with Image.new(mode, (300, 600), "white") as image:
+        image.save(path, "JPEG", quality=95)  # differs from a default re-encode
+    original = path.read_bytes()
+    writer = _PdfFileWriter(path)
+    writer.convert_image("image/jpeg", 300)
+    assert writer.is_valid_pdf() and writer.bytes_written == path.stat().st_size
+    data = path.read_bytes()
+    assert original in data and space in data
+    reader = PdfReader(path)
+    assert len(reader.pages) == 1 and len(reader.pages[0].images) == 1
+
+
+def test_truncated_jpeg_fails_conversion(tmp_path):
+    path = tmp_path / "page"
+    with Image.new("RGB", (300, 600), "white") as image:
+        image.save(path, "JPEG")
+    path.write_bytes(path.read_bytes()[:-200])
+    with pytest.raises(OSError, match="truncated"):
+        _PdfFileWriter(path).convert_image("image/jpeg", 300)
 
 
 def test_partial_profiles_keep_public_summaries_unknown():

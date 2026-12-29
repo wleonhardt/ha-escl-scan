@@ -25,7 +25,14 @@ from xml.etree import ElementTree as ET
 import aiohttp
 from yarl import URL
 
-from .scan_profiles import ScanSelection, SettingProfile, parse_profiles, select_profile
+from .scan_profiles import (
+    FEEDER_FORMATS,
+    OUTPUT_FORMATS,
+    ScanSelection,
+    SettingProfile,
+    parse_profiles,
+    select_profile,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -168,13 +175,18 @@ class ScannerCapabilities:
     source_min: dict[str, tuple[int, int]] = field(default_factory=dict)
     adf_alignment: tuple[str, str] = ("Left", "Top")
 
-    def select_options(self, source: str, color: str, duplex: bool, dpi: int) -> ScanSelection:
+    def select_options(
+        self, source: str, color: str, duplex: bool, dpi: int,
+        *, native_pdf_first: bool = False,
+    ) -> ScanSelection:
+        """Feeder scans prefer JPEG pages unless `native_pdf_first` is set."""
         self.validate_options(source, color, duplex)
         key = "FeederDuplex" if source == "Feeder" and duplex else source
         profiles = self.setting_profiles.get(key)
         if profiles is None:
             return ScanSelection(self.snap_dpi(dpi, source, duplex), "application/pdf", True)
-        return select_profile(profiles, color, dpi)
+        formats = FEEDER_FORMATS if source == "Feeder" and not native_pdf_first else OUTPUT_FORMATS
+        return select_profile(profiles, color, dpi, formats)
 
     def select_region(
         self, source: str, duplex: bool, page_size: str,

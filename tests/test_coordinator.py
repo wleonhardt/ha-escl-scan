@@ -1101,6 +1101,20 @@ async def test_image_pixel_budget_rejects_before_consuming_paper(make_coord):
     assert client.create_kwargs is None
 
 
+async def test_feeder_falls_back_to_native_pdf_beyond_image_pixel_budget(make_coord):
+    from custom_components.escl_scan.scan_profiles import SettingProfile
+    caps = ScannerCapabilities(setting_profiles={"Feeder": [
+        SettingProfile(formats=("application/pdf", "image/jpeg"))]})
+    client = FakeClient(caps=caps)
+    coord = make_coord(client)
+    scan = await coord.start_scan(source="Feeder", dpi=300)
+    await _drive(coord, scan)
+    assert client.create_kwargs["document_format"] == "image/jpeg"
+    scan = await coord.start_scan(source="Feeder", dpi=1200)
+    await _drive(coord, scan)
+    assert client.create_kwargs["document_format"] == "application/pdf"
+
+
 async def test_cancel_during_image_conversion_waits_for_cleanup(make_coord, monkeypatch):
     import threading
 

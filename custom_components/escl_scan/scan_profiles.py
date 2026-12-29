@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from xml.etree import ElementTree as ET
 
 OUTPUT_FORMATS = ("application/pdf", "image/jpeg", "image/png")
+# Feeder batches prefer per-page JPEG: scanners build a multi-page PDF slowly.
+FEEDER_FORMATS = ("image/jpeg", "application/pdf", "image/png")
 DPI_MIN, DPI_MAX = 50, 1200
 
 
@@ -111,7 +113,11 @@ class ScanSelection:
     format_extension: bool
 
 
-def select_profile(profiles: list[SettingProfile], color: str, dpi: int) -> ScanSelection:
+def select_profile(
+    profiles: list[SettingProfile], color: str, dpi: int,
+    formats: tuple[str, ...] = OUTPUT_FORMATS,
+) -> ScanSelection:
+    """`formats` lists the output formats in order of preference."""
     mode = "Grayscale8" if color == "gray" else "RGB24"
     choices = []
     for profile in profiles:
@@ -121,7 +127,7 @@ def select_profile(profiles: list[SettingProfile], color: str, dpi: int) -> Scan
         if not resolutions:
             continue
         selected_dpi = min(resolutions, key=lambda value: (abs(value - dpi), value))
-        for preference, fmt in enumerate(OUTPUT_FORMATS):
+        for preference, fmt in enumerate(formats):
             if profile.formats is not None and fmt not in profile.formats:
                 continue
             # Unknown format metadata retains the historical PDF request.

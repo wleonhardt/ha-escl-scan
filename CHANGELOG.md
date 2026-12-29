@@ -4,6 +4,19 @@ All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versions follow SemVer and
 match `custom_components/escl_scan/manifest.json`.
 
+## [0.13.4] - 2026-12-29
+
+### Changed
+
+- Feeder scans are faster on scanners that offer JPEG. The integration now asks
+  for one JPEG per page from the feeder and builds the PDF itself. On an HP
+  M283fdw, six color pages at 300 DPI took 172 seconds as a scanner-made PDF and
+  84 seconds as JPEG pages. Flatbed scans still use the scanner's own PDF.
+- JPEG pages are placed in the PDF unchanged. They were previously decoded and
+  compressed again, which lost quality.
+- A feeder page too large to convert, such as legal length at 600 DPI, falls
+  back to the scanner's own PDF.
+
 ## [0.13.3] - 2026-12-27
 
 ### Added
