@@ -845,7 +845,10 @@ class ScannerClient:
             await asyncio.sleep(backoff)
             retries += 1
             slept += backoff
-            backoff = min(backoff * 2, 3.0)
+            # A feeder page is usually ready within seconds: poll every 0.5s
+            # for the first 10s of waiting, then back off for long waits.
+            if slept >= 10:
+                backoff = min(backoff * 2, 3.0)
 
     async def _job_still_running(self, job_url: str) -> bool:
         """True while JobInfo reports a non-terminal state. Probe failures

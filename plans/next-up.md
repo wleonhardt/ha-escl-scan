@@ -4,8 +4,11 @@
 
 - Feeder speed, 2026-12-29. Timing logs released as 0.13.3; feeder scans request
   JPEG pages from 0.13.4. Measured on the M283fdw: 172 s as PDF, 84 s as JPEG
-  for six pages. Still open: confirm 0.13.4 on the real scanner, measure whether
-  the 1.5 s JobInfo poll slows the scanner, and compare against NAPS2. OCR is
+  for six pages run directly, and 30.5 s for the same six pages through Home
+  Assistant on 0.13.4 (2026-12-30). 0.13.5 polls for the next page every 0.5 s
+  for the first 10 s of waiting instead of doubling the wait at once. Still
+  open: time 0.13.5 on the real scanner, measure whether the 1.5 s JobInfo poll
+  slows the scanner, and compare against NAPS2. OCR is
   not built; the user asked for a size estimate only.
   [Decision](decisions/2026-12-29-feeder-jpeg-first.md).
 

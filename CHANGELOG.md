@@ -4,6 +4,16 @@ All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versions follow SemVer and
 match `custom_components/escl_scan/manifest.json`.
 
+## [0.13.5] - 2026-12-30
+
+### Changed
+
+- Feeder scans wait less between pages. While the scanner prepares the next
+  page, the integration now asks for it every half second for the first ten
+  seconds, instead of doubling the wait after each attempt. Longer waits still
+  back off to three seconds. On an HP M283fdw, 0.13.4 scanned six color pages
+  in 31 seconds, and up to two seconds per page of that was this wait.
+
 ## [0.13.4] - 2026-12-29
 
 ### Changed
